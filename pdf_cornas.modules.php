@@ -1735,6 +1735,32 @@ class pdf_cornas extends ModelePDFSuppliersOrders
 		}
 
 
+		// Ordre des colonnes : Désignation, Qté, (Unité), (TVA), P.U. HT, (Remise), Total HT
+		$rank += 10;
+		$this->cols['qty'] = array(
+			'rank' => $rank,
+			'width' => 16.0, // in mm
+			'status' => true,
+			'title' => array(
+				'textkey' => 'Qty'
+			),
+			'border-left' => true, // add left line separator
+		);
+
+		$rank += 10;
+		$this->cols['unit'] = array(
+			'rank' => $rank,
+			'width' => 11.0, // in mm
+			'status' => false,
+			'title' => array(
+				'textkey' => 'Unit'
+			),
+			'border-left' => true, // add left line separator
+		);
+		if (getDolGlobalInt('PRODUCT_USE_UNITS')) {
+			$this->cols['unit']['status'] = true;
+		}
+
 		$rank += 10;
 		$this->cols['vat'] = array(
 			'rank' => $rank,
@@ -1769,31 +1795,6 @@ class pdf_cornas extends ModelePDFSuppliersOrders
 		// (la colonne description, de largeur automatique, récupère la place libérée)
 		if ($this->hasProductId($object, 47)) {
 			$this->cols['subprice']['status'] = false;
-		}
-
-		$rank += 10;
-		$this->cols['qty'] = array(
-			'rank' => $rank,
-			'width' => 16.0, // in mm
-			'status' => true,
-			'title' => array(
-				'textkey' => 'Qty'
-			),
-			'border-left' => true, // add left line separator
-		);
-
-		$rank += 10;
-		$this->cols['unit'] = array(
-			'rank' => $rank,
-			'width' => 11.0, // in mm
-			'status' => false,
-			'title' => array(
-				'textkey' => 'Unit'
-			),
-			'border-left' => true, // add left line separator
-		);
-		if (getDolGlobalInt('PRODUCT_USE_UNITS')) {
-			$this->cols['unit']['status'] = true;
 		}
 
 		$rank += 10;
