@@ -665,6 +665,13 @@ class pdf_cornas extends ModelePDFSuppliersOrders
 					// Enough for 6 chars
 					if ($this->getColumnStatus('qty') && $object->lines[$i]->special_code != SUBTOTALS_SPECIAL_CODE) {
 						$qty = pdf_getlineqty($object, $i, $outputlangs, $hidedetails);
+						// Unité affichée dans la même colonne que la quantité (ex : "99.18 m²")
+						if (getDolGlobalInt('PRODUCT_USE_UNITS')) {
+							$unit = pdf_getlineunit($object, $i, $outputlangs, $hidedetails);
+							if ($unit !== '' && $unit !== null) {
+								$qty .= ' '.$unit;
+							}
+						}
 						$this->printStdColumnContent($pdf, $curY, 'qty', $qty);
 						$this->setAfterColsLinePositionsData('qty', $pdf->GetY(), $pdf->getPage());
 					}
@@ -1739,7 +1746,7 @@ class pdf_cornas extends ModelePDFSuppliersOrders
 		$rank += 10;
 		$this->cols['qty'] = array(
 			'rank' => $rank,
-			'width' => 16.0, // in mm
+			'width' => (getDolGlobalInt('PRODUCT_USE_UNITS') ? 22.0 : 16.0), // in mm (plus large si l'unité est affichée avec la quantité)
 			'status' => true,
 			'title' => array(
 				'textkey' => 'Qty'
@@ -1757,9 +1764,7 @@ class pdf_cornas extends ModelePDFSuppliersOrders
 			),
 			'border-left' => true, // add left line separator
 		);
-		if (getDolGlobalInt('PRODUCT_USE_UNITS')) {
-			$this->cols['unit']['status'] = true;
-		}
+		// Pas de colonne Unité séparée : l'unité est affichée dans la colonne Qté
 
 		$rank += 10;
 		$this->cols['vat'] = array(
