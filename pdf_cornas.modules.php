@@ -1537,6 +1537,25 @@ class pdf_cornas extends ModelePDFSuppliersOrders
 
 
 	/**
+	 *	Check if a product/service is present on the object lines
+	 *
+	 *	@param	CommonObject	$object		Object
+	 *	@param	int				$productid	Product/service id
+	 *	@return	bool
+	 */
+	protected function hasProductId($object, $productid)
+	{
+		if (!empty($object->lines) && is_array($object->lines)) {
+			foreach ($object->lines as $line) {
+				if (!empty($line->fk_product) && (int) $line->fk_product === (int) $productid) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/**
 	 *   	Define Array Column Field
 	 *
 	 *   	@param	CommonObject	$object			common object
@@ -1664,6 +1683,12 @@ class pdf_cornas extends ModelePDFSuppliersOrders
 
 		if (!getDolGlobalString('MAIN_GENERATE_DOCUMENTS_PURCHASE_ORDER_WITHOUT_UNIT_PRICE')) {
 			$this->cols['subprice']['status'] = true;
+		}
+
+		// Si le service ID 47 est présent sur la commande : pas de colonne PU
+		// (la colonne description, de largeur automatique, récupère la place libérée)
+		if ($this->hasProductId($object, 47)) {
+			$this->cols['subprice']['status'] = false;
 		}
 
 		$rank += 10;
