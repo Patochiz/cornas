@@ -278,7 +278,8 @@ class pdf_cornas extends ModelePDFSuppliersOrders
 				$default_font_size = pdf_getPDFFontSize($outputlangs); // Must be after pdf_getInstance
 				$pdf->SetAutoPageBreak(true, 0);
 
-				$heightforinfotot = 40; // Height reserved to output the info and total part
+				$heightforinvoicenotice = 10; // Hauteur réservée pour la mention de facturation (dernière page)
+				$heightforinfotot = 40 + $heightforinvoicenotice; // Height reserved to output the info and total part
 				$heightforfreetext = getDolGlobalInt('MAIN_PDF_FREETEXT_HEIGHT', 5); // Height reserved to output the free text on last page
 				$heightforfooter = $this->marge_basse + 8; // Height reserved to output the footer (value include bottom margin)
 				if (getDolGlobalString('MAIN_GENERATE_DOCUMENTS_SHOW_FOOT_DETAILS')) {
@@ -848,6 +849,9 @@ class pdf_cornas extends ModelePDFSuppliersOrders
 				if ($deja_regle || $amount_credit_notes_included || $amount_deposits_included) {
 					$posy = $this->_tableau_versements($pdf, $object, $posy, $outputlangs);
 				}
+
+				// Mention de facturation (dernière page uniquement, juste avant le bas de page)
+				$this->_invoiceNotice($pdf, $this->page_hauteur - $heightforfooter - $heightforfreetext - $heightforinvoicenotice, $heightforinvoicenotice, $outputlangs);
 
 				// Pied de page
 				$this->_pagefoot($pdf, $object, $outputlangs);
@@ -1535,6 +1539,31 @@ class pdf_cornas extends ModelePDFSuppliersOrders
 	}
 
 
+
+	/**
+	 *	Show invoicing notice (last page only, above the footer)
+	 *
+	 *	@param	TCPDF		$pdf			Object PDF
+	 *	@param	float		$posy			Position y
+	 *	@param	float		$height			Height of the block
+	 *	@param	Translate	$outputlangs	Object langs
+	 *	@return	void
+	 */
+	protected function _invoiceNotice(&$pdf, $posy, $height, $outputlangs)
+	{
+		$default_font_size = pdf_getPDFFontSize($outputlangs);
+		$width = $this->page_largeur - $this->marge_gauche - $this->marge_droite;
+
+		$pdf->SetTextColor(0, 0, 0);
+
+		$pdf->SetFont('', 'B', $default_font_size - 1);
+		$pdf->SetXY($this->marge_gauche, $posy + 1);
+		$pdf->MultiCell($width, 4, $outputlangs->convToOutputCharset('Toutes les factures doivent IMPÉRATIVEMENT être transmises à pgourvennec@yahoo.fr'), 0, 'C', 0);
+
+		$pdf->SetFont('', '', $default_font_size - 1);
+		$pdf->SetXY($this->marge_gauche, $pdf->GetY());
+		$pdf->MultiCell($width, 4, $outputlangs->convToOutputCharset('Adresse de facturation électronique : 420510950_ACHATS'), 0, 'C', 0);
+	}
 
 	/**
 	 *	Check if a product/service is present on the object lines
