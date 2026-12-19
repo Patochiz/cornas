@@ -333,11 +333,9 @@ class pdf_cornas extends ModelePDFSuppliersOrders
 
 				// Ajuste les hauteurs réservées en bas de la dernière page à la place réellement occupée,
 				// pour éviter un espace vide entre les totaux et la mention complémentaire.
-				// 1) Mention complémentaire : hauteur mesurée à blanc (bas de page dessiné puis annulé)
-				$pdf->startTransaction();
-				$heightforfooterwithfreetext = $this->_pagefoot($pdf, $object, $outputlangs, 0);
-				$pdf->rollbackTransaction(true);
-				if (is_numeric($heightforfooterwithfreetext) && $heightforfooterwithfreetext > 0) {
+				// 1) Mention complémentaire : hauteur mesurée sur un PDF brouillon séparé (le document réel n'est pas touché)
+				$heightforfooterwithfreetext = $this->_getHeightForFooterWithFreeText($object, $outputlangs);
+				if ($heightforfooterwithfreetext > 0) {
 					$heightforfreetext = max(getDolGlobalInt('MAIN_PDF_FREETEXT_HEIGHT', 0), $heightforfooterwithfreetext - $heightforfooter + 1);
 				}
 				// 2) Conditions de règlement (à gauche) et totaux (à droite), sur la même rangée
@@ -1547,6 +1545,34 @@ class pdf_cornas extends ModelePDFSuppliersOrders
 	}
 
 
+
+	/**
+	 *	Measure height of the footer including the free text, using a separate scratch PDF
+	 *
+	 *	@param	CommandeFournisseur	$object			Object
+	 *	@param	Translate			$outputlangs	Object langs
+	 *	@return	float								Height in mm (0 if it can't be measured)
+	 */
+	protected function _getHeightForFooterWithFreeText($object, $outputlangs)
+	{
+		$pdftmp = pdf_getInstance($this->format);
+		if (class_exists('TCPDF')) {
+			$pdftmp->setPrintHeader(false);
+			$pdftmp->setPrintFooter(false);
+		}
+		$pdftmp->SetAutoPageBreak(true, 0);
+		$pdftmp->SetFont(pdf_getPDFFont($outputlangs));
+		$pdftmp->SetMargins($this->marge_gauche, $this->marge_haute, $this->marge_droite);
+		$pdftmp->Open();
+		$pdftmp->AddPage();
+
+		$height = $this->_pagefoot($pdftmp, $object, $outputlangs, 0);
+
+		$pdftmp->Close();
+		unset($pdftmp);
+
+		return is_numeric($height) ? (float) $height : 0;
+	}
 
 	/**
 	 *	Estimate height of the info (payment terms) and totals zone, which are side by side
