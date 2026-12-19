@@ -331,6 +331,16 @@ class pdf_cornas extends ModelePDFSuppliersOrders
 				$pdf->MultiCell(0, 3, ''); // Set interline to 3
 				$pdf->SetTextColor(0, 0, 0);
 
+				// Ajuste les hauteurs réservées en bas de la dernière page à la place réellement occupée,
+				// pour éviter un espace vide entre les totaux et la mention complémentaire.
+				// 1) Mention complémentaire : hauteur mesurée sur un PDF brouillon séparé (le document réel n'est pas touché)
+				$heightforfooterwithfreetext = $this->_getHeightForFooterWithFreeText($object, $outputlangs);
+				if ($heightforfooterwithfreetext > 0) {
+					$heightforfreetext = max(getDolGlobalInt('MAIN_PDF_FREETEXT_HEIGHT', 0), $heightforfooterwithfreetext - $heightforfooter + 1);
+				}
+				// 2) Conditions de règlement (à gauche) et totaux (à droite), sur la même rangée
+				$heightforinfotot = $this->_getHeightForInfoTot($object) + 4;
+
 				$tab_top = 80 + $top_shift + $this->marge_haute;
 				$tab_top_newpage = (!getDolGlobalInt('MAIN_PDF_DONOTREPEAT_HEAD') ? 32 + $top_shift + $this->marge_haute : $this->marge_haute);
 
@@ -655,7 +665,13 @@ class pdf_cornas extends ModelePDFSuppliersOrders
 					// Enough for 6 chars
 					if ($this->getColumnStatus('qty') && $object->lines[$i]->special_code != SUBTOTALS_SPECIAL_CODE) {
 						$qty = pdf_getlineqty($object, $i, $outputlangs, $hidedetails);
-						$this->printStdColumnContent($pdf, $curY, 'qty', $qty);
+						// Unité affichée dans la même colonne que la quantité (ex : "99.18 m²"), comme dans eratosthene
+						$unit = pdf_getlineunit($object, $i, $outputlangs, $hidedetails, $hookmanager);
+						$qtyWithUnit = $qty;
+						if (!empty($unit)) {
+							$qtyWithUnit .= ' '.$unit;
+						}
+						$this->printStdColumnContent($pdf, $curY, 'qty', $qtyWithUnit);
 						$this->setAfterColsLinePositionsData('qty', $pdf->GetY(), $pdf->getPage());
 					}
 
@@ -1537,6 +1553,95 @@ class pdf_cornas extends ModelePDFSuppliersOrders
 
 
 	/**
+	 *	Measure height of the footer including the free text, using a separate scratch PDF
+	 *
+	 *	@param	CommandeFournisseur	$object			Object
+	 *	@param	Translate			$outputlangs	Object langs
+	 *	@return	float								Height in mm (0 if it can't be measured)
+	 */
+	protected function _getHeightForFooterWithFreeText($object, $outputlangs)
+	{
+		$pdftmp = pdf_getInstance($this->format);
+		if (class_exists('TCPDF')) {
+			$pdftmp->setPrintHeader(false);
+			$pdftmp->setPrintFooter(false);
+		}
+		$pdftmp->SetAutoPageBreak(true, 0);
+		$pdftmp->SetFont(pdf_getPDFFont($outputlangs));
+		$pdftmp->SetMargins($this->marge_gauche, $this->marge_haute, $this->marge_droite);
+		$pdftmp->Open();
+		$pdftmp->AddPage();
+
+		$height = $this->_pagefoot($pdftmp, $object, $outputlangs, 0);
+
+		$pdftmp->Close();
+		unset($pdftmp);
+
+		return is_numeric($height) ? (float) $height : 0;
+	}
+
+	/**
+	 *	Estimate height of the info (payment terms) and totals zone, which are side by side
+	 *
+	 *	@param	CommandeFournisseur	$object		Object
+	 *	@return	float						Height in mm
+	 */
+	protected function _getHeightForInfoTot($object)
+	{
+		global $mysoc;
+
+		// Zone infos (gauche) : voir _tableau_info()
+		$heightinfo = 0;
+		if ($this->emetteur->country_code == 'FR' && empty($mysoc->tva_assuj)) {
+			$heightinfo += 3 + 4;
+		}
+		if (!empty($object->cond_reglement_code) || !empty($object->cond_reglement)) {
+			$heightinfo += 4 + 3;
+		}
+		if (!empty($object->mode_reglement_code)) {
+			$heightinfo += 5 + 2;
+		}
+
+		// Zone totaux (droite) : voir _tableau_tot(), 4 mm par ligne
+		// Total HT + une ligne par taux de TVA non nul + Total TTC
+		$vatrates = array();
+		$haslocaltax = false;
+		if (!empty($object->lines)) {
+			foreach ($object->lines as $line) {
+				if ((float) $line->tva_tx > 0) {
+					$vatrates[(string) $line->tva_tx.(($line->info_bits & 0x01) == 0x01 ? '*' : '')] = 1;
+				}
+				if (!empty($line->total_localtax1) || !empty($line->total_localtax2)) {
+					$haslocaltax = true;
+				}
+			}
+		}
+		$nbtotallines = 2 + count($vatrates) + ($haslocaltax ? 2 : 0);
+		$heighttot = 4 * $nbtotallines;
+
+		return max($heightinfo, $heighttot);
+	}
+
+	/**
+	 *	Check if a product/service is present on the object lines
+	 *
+	 *	@param	CommonObject	$object		Object
+	 *	@param	int				$productid	Product/service id
+	 *	@return	bool
+	 */
+	protected function hasProductId($object, $productid)
+	{
+		if (!empty($object->lines) && is_array($object->lines)) {
+			foreach ($object->lines as $line) {
+				if (!empty($line->fk_product) && (int) $line->fk_product === (int) $productid) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/**
 	 *   	Define Array Column Field
 	 *
 	 *   	@param	CommonObject	$object			common object
@@ -1636,6 +1741,30 @@ class pdf_cornas extends ModelePDFSuppliersOrders
 		}
 
 
+		// Ordre des colonnes : Désignation, Qté, (Unité), (TVA), P.U. HT, (Remise), Total HT
+		$rank += 10;
+		$this->cols['qty'] = array(
+			'rank' => $rank,
+			'width' => 20.0, // in mm (élargie pour "9999.999 m²", comme dans eratosthene)
+			'status' => true,
+			'title' => array(
+				'textkey' => 'Qty'
+			),
+			'border-left' => true, // add left line separator
+		);
+
+		$rank += 10;
+		$this->cols['unit'] = array(
+			'rank' => $rank,
+			'width' => 11.0, // in mm
+			'status' => false,
+			'title' => array(
+				'textkey' => 'Unit'
+			),
+			'border-left' => true, // add left line separator
+		);
+		// Pas de colonne Unité séparée : l'unité est affichée dans la colonne Qté
+
 		$rank += 10;
 		$this->cols['vat'] = array(
 			'rank' => $rank,
@@ -1666,29 +1795,10 @@ class pdf_cornas extends ModelePDFSuppliersOrders
 			$this->cols['subprice']['status'] = true;
 		}
 
-		$rank += 10;
-		$this->cols['qty'] = array(
-			'rank' => $rank,
-			'width' => 16.0, // in mm
-			'status' => true,
-			'title' => array(
-				'textkey' => 'Qty'
-			),
-			'border-left' => true, // add left line separator
-		);
-
-		$rank += 10;
-		$this->cols['unit'] = array(
-			'rank' => $rank,
-			'width' => 11.0, // in mm
-			'status' => false,
-			'title' => array(
-				'textkey' => 'Unit'
-			),
-			'border-left' => true, // add left line separator
-		);
-		if (getDolGlobalInt('PRODUCT_USE_UNITS')) {
-			$this->cols['unit']['status'] = true;
+		// Si le service ID 47 est présent sur la commande : pas de colonne PU
+		// (la colonne description, de largeur automatique, récupère la place libérée)
+		if ($this->hasProductId($object, 47)) {
+			$this->cols['subprice']['status'] = false;
 		}
 
 		$rank += 10;
@@ -1742,6 +1852,11 @@ class pdf_cornas extends ModelePDFSuppliersOrders
 			$this->cols = array_replace($this->cols, $hookmanager->resArray); // array_replace is used to preserve keys
 		} else {
 			$this->cols = $hookmanager->resArray;
+		}
+
+		// Pas de lignes verticales entre les colonnes du tableau
+		foreach ($this->cols as $colKey => $colDef) {
+			$this->cols[$colKey]['border-left'] = false;
 		}
 	}
 }
