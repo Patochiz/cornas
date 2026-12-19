@@ -665,14 +665,13 @@ class pdf_cornas extends ModelePDFSuppliersOrders
 					// Enough for 6 chars
 					if ($this->getColumnStatus('qty') && $object->lines[$i]->special_code != SUBTOTALS_SPECIAL_CODE) {
 						$qty = pdf_getlineqty($object, $i, $outputlangs, $hidedetails);
-						// Unité affichée dans la même colonne que la quantité (ex : "99.18 m²")
-						if (getDolGlobalInt('PRODUCT_USE_UNITS')) {
-							$unit = pdf_getlineunit($object, $i, $outputlangs, $hidedetails);
-							if ($unit !== '' && $unit !== null) {
-								$qty .= ' '.$unit;
-							}
+						// Unité affichée dans la même colonne que la quantité (ex : "99.18 m²"), comme dans eratosthene
+						$unit = pdf_getlineunit($object, $i, $outputlangs, $hidedetails, $hookmanager);
+						$qtyWithUnit = $qty;
+						if (!empty($unit)) {
+							$qtyWithUnit .= ' '.$unit;
 						}
-						$this->printStdColumnContent($pdf, $curY, 'qty', $qty);
+						$this->printStdColumnContent($pdf, $curY, 'qty', $qtyWithUnit);
 						$this->setAfterColsLinePositionsData('qty', $pdf->GetY(), $pdf->getPage());
 					}
 
@@ -1746,7 +1745,7 @@ class pdf_cornas extends ModelePDFSuppliersOrders
 		$rank += 10;
 		$this->cols['qty'] = array(
 			'rank' => $rank,
-			'width' => (getDolGlobalInt('PRODUCT_USE_UNITS') ? 22.0 : 16.0), // in mm (plus large si l'unité est affichée avec la quantité)
+			'width' => 20.0, // in mm (élargie pour "9999.999 m²", comme dans eratosthene)
 			'status' => true,
 			'title' => array(
 				'textkey' => 'Qty'
