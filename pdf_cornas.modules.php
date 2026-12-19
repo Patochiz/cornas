@@ -331,6 +331,18 @@ class pdf_cornas extends ModelePDFSuppliersOrders
 				$pdf->MultiCell(0, 3, ''); // Set interline to 3
 				$pdf->SetTextColor(0, 0, 0);
 
+				// Ajuste les hauteurs réservées en bas de la dernière page à la place réellement occupée,
+				// pour éviter un espace vide entre les totaux et la mention complémentaire.
+				// 1) Mention complémentaire : hauteur mesurée à blanc (bas de page dessiné puis annulé)
+				$pdf->startTransaction();
+				$heightforfooterwithfreetext = $this->_pagefoot($pdf, $object, $outputlangs, 0);
+				$pdf->rollbackTransaction(true);
+				if (is_numeric($heightforfooterwithfreetext) && $heightforfooterwithfreetext > 0) {
+					$heightforfreetext = max(getDolGlobalInt('MAIN_PDF_FREETEXT_HEIGHT', 0), $heightforfooterwithfreetext - $heightforfooter + 1);
+				}
+				// 2) Conditions de règlement (à gauche) et totaux (à droite), sur la même rangée
+				$heightforinfotot = $this->_getHeightForInfoTot($object) + 4;
+
 				$tab_top = 80 + $top_shift + $this->marge_haute;
 				$tab_top_newpage = (!getDolGlobalInt('MAIN_PDF_DONOTREPEAT_HEAD') ? 32 + $top_shift + $this->marge_haute : $this->marge_haute);
 
@@ -1535,6 +1547,48 @@ class pdf_cornas extends ModelePDFSuppliersOrders
 	}
 
 
+
+	/**
+	 *	Estimate height of the info (payment terms) and totals zone, which are side by side
+	 *
+	 *	@param	CommandeFournisseur	$object		Object
+	 *	@return	float						Height in mm
+	 */
+	protected function _getHeightForInfoTot($object)
+	{
+		global $mysoc;
+
+		// Zone infos (gauche) : voir _tableau_info()
+		$heightinfo = 0;
+		if ($this->emetteur->country_code == 'FR' && empty($mysoc->tva_assuj)) {
+			$heightinfo += 3 + 4;
+		}
+		if (!empty($object->cond_reglement_code) || !empty($object->cond_reglement)) {
+			$heightinfo += 4 + 3;
+		}
+		if (!empty($object->mode_reglement_code)) {
+			$heightinfo += 5 + 2;
+		}
+
+		// Zone totaux (droite) : voir _tableau_tot(), 4 mm par ligne
+		// Total HT + une ligne par taux de TVA non nul + Total TTC
+		$vatrates = array();
+		$haslocaltax = false;
+		if (!empty($object->lines)) {
+			foreach ($object->lines as $line) {
+				if ((float) $line->tva_tx > 0) {
+					$vatrates[(string) $line->tva_tx.(($line->info_bits & 0x01) == 0x01 ? '*' : '')] = 1;
+				}
+				if (!empty($line->total_localtax1) || !empty($line->total_localtax2)) {
+					$haslocaltax = true;
+				}
+			}
+		}
+		$nbtotallines = 2 + count($vatrates) + ($haslocaltax ? 2 : 0);
+		$heighttot = 4 * $nbtotallines;
+
+		return max($heightinfo, $heighttot);
+	}
 
 	/**
 	 *	Check if a product/service is present on the object lines
