@@ -1768,5 +1768,12 @@ class pdf_cornas extends ModelePDFSuppliersOrders
 		} else {
 			$this->cols = $hookmanager->resArray;
 		}
+
+		// Si le service ID 47 est présent sur la commande : pas de lignes verticales entre les colonnes
+		if ($this->hasProductId($object, 47)) {
+			foreach ($this->cols as $colKey => $colDef) {
+				$this->cols[$colKey]['border-left'] = false;
+			}
+		}
 	}
 }
